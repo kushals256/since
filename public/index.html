@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Since</title>
+  <meta name="color-scheme" content="light dark" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%235B4BC4' stroke-width='3'/><path d='M16 8v8l5 3' stroke='%235B4BC4' stroke-width='3' fill='none' stroke-linecap='round'/></svg>" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail" aria-label="Memory timeline">
+      <header class="rail-head">
+        <a class="wordmark" href="/" aria-label="Since, start a new chat">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12.5" /><path d="M16 8.5v7.5l5 3" /></svg>
+          Since
+        </a>
+        <button class="btn-quiet" id="new-chat" type="button">New chat</button>
+      </header>
+
+      <section class="nudges" id="nudges" hidden aria-live="polite">
+        <h2 class="rail-title">Since you last looked</h2>
+        <ul id="nudge-list"></ul>
+      </section>
+
+      <nav class="timeline" id="timeline" aria-label="Past questions by day"></nav>
+
+      <footer class="rail-foot">
+        <button class="btn-quiet" id="open-memory" type="button">What I remember</button>
+        <span id="env" class="env"></span>
+      </footer>
+    </aside>
+
+    <main class="stage">
+      <div class="conversation" id="conversation" aria-live="polite"></div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="composer-box">
+          <label class="sr-only" for="input">Message</label>
+          <textarea id="input" rows="1" placeholder="Ask anything, or ask about something you asked before" required></textarea>
+          <button type="submit" class="send" id="send" aria-label="Send">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" /></svg>
+          </button>
+          <button type="button" class="stop" id="stop" hidden aria-label="Stop">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
+          </button>
+        </div>
+        <div class="composer-meta">
+          <span id="tz-note"></span>
+          <label id="travel" class="travel" hidden>Pretend it's <input type="datetime-local" id="travel-at" /></label>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <dialog id="memory-dialog" class="memory-dialog" aria-labelledby="memory-title">
+    <header>
+      <h2 id="memory-title">What I remember</h2>
+      <button class="btn-quiet" type="button" data-close>Close</button>
+    </header>
+    <div id="memory-body"></div>
+  </dialog>
+
+  <template id="empty-state">
+    <section class="empty">
+      <h1>Ask me anything. I'll remember when you asked, and what was true then.</h1>
+      <p>I search the web for current answers and keep a dated record of every claim I make, so later you can ask what changed.</p>
+      <div class="starters">
+        <button type="button" class="starter">Compare managed Postgres hosting prices for a small startup: Neon, Supabase and Render</button>
+        <button type="button" class="starter">We're a 20-person sales team. Shortlist 5 CRM tools with per-seat pricing.</button>
+        <button type="button" class="starter">What did I ask you on 3 November? Is your answer still correct today?</button>
+      </div>
+    </section>
+  </template>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
