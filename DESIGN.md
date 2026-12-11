@@ -9,15 +9,17 @@ question ─► save the episode (asked_at, tz)        the question survives eve
          ─► resolve time phrases                   chrono-node + own tz math; ambiguous phrases get two windows
          ─► compile memory                         time windows ∪ known entities ∪ FTS5 BM25 ∪ recency → <memory>
          ─► route (rules, ~0 ms)                   smalltalk / recall / verify / fresh / research + effort level
-         ─► search ahead (parallel, 4.5 s cap)     verify: "state" lane + "news" lane since the old answer's date
-         ─► verify (re-checks only)                model proposes current values + quotes; code decides verdicts
-         ─► answer                                 Opus 5.5, streamed; one tool, web_search (≤5 queries a call)
+         ─► search ahead (parallel, 4.5–7 s cap)   verify: "state" lane + "news" lane since the old answer's date
+         ─► verify (re-checks only)                one call per company, in parallel: model proposes values + quotes,
+                                                   code decides verdicts
+         ─► answer                                 Opus 5.5 or any OpenAI-compatible model, streamed;
+                                                   one tool, web_search (≤5 queries a call)
          ─► save answer, sources, trace
          ─► extract in the background              structured output → entities, versioned claims, collections, watches
 sweeper:    re-checks watched topics every few hours, pre-warms the search cache, nudges only on a material change
 ```
 
-The stack is Node 22 and TypeScript, with Hono serving SSE and `node:sqlite` (FTS5, no native build) for storage. The model is Claude Opus 5.5 through the Anthropic SDK, or any OpenAI-compatible API (NVIDIA NIM by default) through an adapter. The adapter converts that API's stream into the same events, so the loop doesn't know which provider it's talking to. Search uses Tavily, Exa or Brave, falling back to Anthropic's server-side search. The UI is vanilla JS.
+The stack is Node 22 and TypeScript, with Hono serving SSE and `node:sqlite` (FTS5, no native build) for storage. The model is Claude Opus 5.5 through the Anthropic SDK, or any OpenAI-compatible API (NVIDIA NIM by default) through an adapter. The adapter converts that API's stream into the same events, so the loop doesn't know which provider it's talking to. It also adds what hosted free tiers need: timeouts on hung connections and stalled streams, and retries on 429, 5xx and dropped connections before anything has streamed. Search uses Tavily, Exa or Brave, falling back to Anthropic's server-side search. The UI is vanilla JS.
 
 ## Why it's built this way
 
@@ -29,7 +31,7 @@ The stack is Node 22 and TypeScript, with Hono serving SSE and `node:sqlite` (FT
 
 **Code decides the verdict.** On a re-check, the model reads fresh sources and proposes current values with verbatim quotes. Code then checks three things: that each quote appears in the cited page; whether amount, currency and billing period match; and whether the *original* evidence supported the *original* answer. There are four verdicts: **held**, **changed** (the world moved), **corrected** (I was wrong then) and **unverified** (no grounded evidence either way). An honest agent owes the user the difference between "changed" and "corrected", and a model can't blur it when code makes the call.
 
-**Fast where it counts.** The router is rules, not a model call. Searches a turn will obviously need start before the model does, alongside memory compilation, and reach it as `<prefetched_search>`; the model searches again only for gaps. On a re-check the UI shows the "then" column straight away and fills in verdicts as evidence arrives. The system prompt never changes (the date goes in the turn), so prompt caching hits on every turn. Several things mean most re-checks start warm:
+**Fast where it counts.** The router is rules, not a model call. Searches a turn will obviously need start before the model does, alongside memory compilation, and reach it as `<prefetched_search>`; the model searches again only for gaps. On a re-check the UI shows the "then" column straight away and fills in verdicts as evidence arrives. The system prompt never changes (the date goes in the turn), so with Anthropic, prompt caching hits on every turn. Several things mean most re-checks start warm:
 - a search cache where each caller sets the maximum age it accepts
 - identical in-flight queries merged into one request
 - a sweeper that pre-warms the queries for watched topics
@@ -41,7 +43,8 @@ The stack is Node 22 and TypeScript, with Hono serving SSE and `node:sqlite` (FT
 - The first visible output arrives in 0.9 s at p50. On a re-check, that output is the "then" column of the ledger.
 - Re-checks finish in 10 to 30 s, and smalltalk in under 1 s.
 
-Three findings from the live runs changed the code:
+Four findings from the live runs changed the code:
+- Asked "is your answer still correct?" about long-lived facts (Node.js end-of-life dates), the model gave a table of "held" verdicts without running a single search. The router had skipped those claims as stable. An explicit re-check now always checks, and the prompt forbids a verdict without evidence from the current turn.
 - With reasoning on, the first token took over two minutes.
 - A bare "Neon pricing" search returns pages about a Gemini model also called Neon, so verification queries now carry the category from the original question.
 - Checking all claims in one call took 41 s, so it now runs in parallel, one call per company.
@@ -61,4 +64,5 @@ Three findings from the live runs changed the code:
 - **Plan renames:** embeddings over claims to catch renames ("Pro" → "Launch") and merge attribute keys that mean the same thing.
 - **Eval:** a larger set built from real use, with latency budgets per intent enforced in CI. `npm run eval` already reports p50/p95 time to first visible output, plus a model-graded rubric.
 - **More users and reach:** support several users, with episodes keyed by user and encrypted at rest. A menu-bar app would deliver watch alerts without the tab open.
+- **Conflicting sources:** two runs reported different "latest" Python versions, depending on which pages came back. A code step that votes across sources and prefers primary domains would catch this.
 - **Calendar-aware time:** "before my offsite" resolved against the user's calendar.

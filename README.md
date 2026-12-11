@@ -74,3 +74,7 @@ test/         unit and end-to-end tests with a fake model and fake search
 ## Privacy
 
 Everything is stored in `data/since.db` on your machine. Queries are scrubbed of emails, phone numbers and card numbers before they're sent to a search provider. "Forget this" on an answer deletes it along with the claims, sources and watches that came from it. "What I remember" lists stored facts about you, and you can delete them. The server listens on `127.0.0.1` by default.
+
+## License
+
+MIT
