@@ -21,6 +21,52 @@ sweeper:    re-checks watched topics every few hours, pre-warms the search cache
 
 The stack is Node 22 and TypeScript, with Hono serving SSE and `node:sqlite` (FTS5, no native build) for storage. The model is Claude Opus 5.5 through the Anthropic SDK, or any OpenAI-compatible API (NVIDIA NIM by default) through an adapter. The adapter converts that API's stream into the same events, so the loop doesn't know which provider it's talking to. It also adds what hosted free tiers need: timeouts on hung connections and stalled streams, and retries on 429, 5xx and dropped connections before anything has streamed. Search uses Tavily, Exa or Brave, falling back to Anthropic's server-side search. The UI is vanilla JS.
 
+## Architecture
+
+```
+ Browser UI (vanilla JS)          Terminal client (npm run chat)
+        │  POST /api/chat → SSE per turn            ▲  GET /api/events → ambient SSE
+        ▼                                           │  (nudges, memory updates)
+ ┌──────────────────────────── Hono HTTP (http.ts) ─┴───────────────────────────┐
+ │  threads · timeline · memory · facts · watches · nudges · episodes (forget)  │
+ └───────┬──────────────────────────────────────────────────────────────────────┘
+         ▼
+ Agent orchestrator (agent/orchestrator.ts): one turn, start to finish
+   ├─ time/resolve.ts       phrases → local-time windows          (pure, no I/O)
+   ├─ memory/recall.ts      windows + entities + BM25 → <memory>  (SQL only)
+   ├─ agent/router.ts       intents, effort, search-ahead plan    (rules only)
+   ├─ search/service.ts     cache · merge in-flight · scrub PII ─► Tavily | Exa | Brave
+   ├─ verify/engine.ts      per-company checks; compare.ts decides verdicts
+   └─ agent/loop.ts         stream → parallel tool calls → repeat (≤5 rounds)
+                               │
+                               ▼
+                         Llm interface (llm/)
+                  AnthropicLlm  |  OpenAiCompatLlm (NVIDIA, OpenRouter, Ollama…)
+
+ Store (memory/store.ts, node:sqlite) ◄── every component above reads or writes here
+ JobQueue ─► extract.ts   after each answer: entities, versioned claims, collections, facts, watches
+ Sweeper  ─► watches      re-check every few hours, pre-warm the search cache, nudge on material change
+```
+
+**Data model.** One SQLite file holds everything:
+- **Conversations:** an *episode* is one question and answer, stamped with `asked_at`, time zone and local date. Episodes belong to *threads*, and an FTS5 index covers their questions, answers and summaries.
+- **Evidence:** *sources* and *searches* record every page read and every query run, per episode, with a flag for whether the answer cited it.
+- **Claims:** each claim is (entity, attribute, value), with a volatility class, `observed_at` (when we said it) and `source_date` (how old the evidence was). It also keeps its evidence quote and `superseded_by`, so history is versioned, never overwritten.
+- **Entities, collections and facts:** the vocabulary, named sets such as "the CRM shortlist", and what the user has told us about themselves.
+- **Watches, nudges and the search cache:** the background work.
+
+Deleting an episode cascades to its claims, sources and watches.
+
+**One turn, as the UI sees it.** The server streams typed events: `turn`, `memory` (which windows matched, and how many episodes), `route`, `verify_plan` (the "then" column, before any search), `search` and `sources` as they land, `verify_result`, `thinking`, `delta` (answer text) and `done`, which carries a trace with timings. Ambient events such as nudges and memory updates come on a separate channel, so a watch can alert you between turns.
+
+**Seams.** `createApp()` is the only composition root, and every dependency can be injected: the model, the search provider, the clock and the database path. The tests run the full pipeline with a fake model, fake search and a manual clock, so "last Tuesday" means the same thing on every run.
+
+**Failure behaviour:**
+- The question is saved before anything else, so a failed turn still appears in the timeline.
+- Extraction runs after the answer and never blocks it. Episodes without extracted claims are queued again on startup.
+- A search failure becomes a note to the model, not an error.
+- Retries happen only before the first token, so a retry can't show the user duplicate text.
+
 ## Why it's built this way
 
 **Memory is compiled, not fetched with a tool.** The common design gives the model a `search_memory` tool. That costs a round trip on exactly the questions this agent exists to answer ("what did I ask on 3 November?"). It also leaves the model to decide whether to look, and sometimes it doesn't. Here, code turns "3 November", "last Tuesday" or "since Monday" into exact local-time windows before the model runs. It then gathers the episodes in those windows, plus anything that mentions a known entity, and hands them to the model. If a window is empty, the memory block says so and gives the nearest activity. The prompt forbids inventing the past, and this makes the rule easy to follow.
