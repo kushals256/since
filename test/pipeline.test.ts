@@ -202,7 +202,7 @@ describe("end-to-end turn pipeline (fake model, fake web, fixed clock)", () => {
     expect(failing.store.timeline()[0]).toMatchObject({ question: "hello there", status: "error" });
   });
 
-  it("watches: a material change creates a nudge; forgetting an episode removes its claims", async () => {
+  it("watches: a material change creates a nudge; forgetting an episode removes its claims, watches and nudges", async () => {
     const r = await turn("Compare managed Postgres hosting prices for a small startup: Neon vs Supabase");
     const w = app.store.createWatch({ episodeId: r.episodeId, description: "Supabase pricing", entities: ["Supabase"], query: "Supabase pricing", now: TUESDAY });
     clock.set(FRIDAY);
@@ -214,6 +214,8 @@ describe("end-to-end turn pipeline (fake model, fake web, fixed clock)", () => {
     app.store.deleteEpisode(r.episodeId);
     expect(app.store.claimsForEpisode(r.episodeId)).toHaveLength(0);
     expect(app.store.timeline()).toHaveLength(0);
+    expect(app.store.listWatches()).toHaveLength(0);
+    expect(app.store.unseenNudges()).toHaveLength(0);
   });
 });
 

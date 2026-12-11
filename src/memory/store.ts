@@ -257,6 +257,9 @@ export class Store {
   deleteEpisode(id: string): void {
     this.tx(() => {
       const ep = this.getEpisode(id);
+      // Forget means forget: watches created from this answer go too (their
+      // nudges cascade). Facts the user stated stay, and are deleted separately.
+      this.db.prepare("DELETE FROM watches WHERE episode_id = ?").run(id);
       this.db.prepare("DELETE FROM episodes WHERE id = ?").run(id);
       if (ep) {
         const left = as<{ n: number }>(this.db.prepare("SELECT COUNT(*) AS n FROM episodes WHERE thread_id = ?").get(ep.thread_id));
