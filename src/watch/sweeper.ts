@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Clock } from "../clock";
 import type { Config } from "../config";
 import { nativeSearchTool, systemBlocks } from "../agent/prompts";
-import { planVerificationSearches } from "../agent/router";
+import { planVerificationSearches, topicCategory } from "../agent/router";
 import { runAgentLoop } from "../agent/loop";
 import { SourceRegistry, formatOutcomeForModel } from "../agent/sources";
 import type { JobQueue } from "../jobs";
@@ -91,13 +91,25 @@ export class Sweeper {
     if (!search) return 0;
     const now = clock.now();
     const recent = store.episodesBetween(now - 30 * DAY_MS, now, 200).filter((e) => e.status === "complete");
-    const claims: ClaimRow[] = [];
+    // Plan per episode, most recent first, exactly as a re-check of that
+    // episode would (same entities, same category word), so the cache keys
+    // match and the re-check finds warm results.
+    const plan: ReturnType<typeof planVerificationSearches> = [];
+    const seenEntities = new Set<string>();
+    const seenQueries = new Set<string>();
     for (const ep of recent.reverse()) {
-      for (const c of store.claimsForEpisode(ep.id)) if (isCheckable(c) && c.volatility !== "slow") claims.push(c);
+      if (seenEntities.size >= 8) break;
+      const claims = store.claimsForEpisode(ep.id).filter((c) => isCheckable(c) && c.volatility !== "slow" && !seenEntities.has(c.entity.toLowerCase()));
+      if (!claims.length) continue;
+      const entities = [...new Set(claims.map((c) => c.entity))].slice(0, 8 - seenEntities.size);
+      for (const e of entities) seenEntities.add(e.toLowerCase());
+      const kept = claims.filter((c) => entities.includes(c.entity));
+      for (const p of planVerificationSearches({ claims: kept, since: now - 7 * DAY_MS, category: topicCategory(ep.question, entities) }, { now, tz: config.defaultTz })) {
+        if (p.req.kind === "news" || seenQueries.has(p.req.query)) continue;
+        seenQueries.add(p.req.query);
+        plan.push(p);
+      }
     }
-    const entities = [...new Set(claims.map((c) => c.entity))].slice(0, 8);
-    const plan = planVerificationSearches({ claims: claims.filter((c) => entities.includes(c.entity)), since: now - 7 * DAY_MS }, { now, tz: config.defaultTz })
-      .filter((p) => p.req.kind !== "news");
     await Promise.all(plan.map((p) => search.search(p.req, { lane: "prewarm", maxAgeMs: 2 * 3600_000 })));
     return plan.length;
   }

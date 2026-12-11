@@ -50,7 +50,7 @@ Set `DEV_TIME_TRAVEL=true` to show a "Pretend it's" control under the composer f
 | `npm run chat` | Start a terminal client against the same memory (`/new` starts a new thread) |
 | `npm run seed` | Seed backdated conversations (`--force` to re-seed) |
 | `npm run eval` | Run the scenario eval on a temporary database: rule checks, a model judge, p50/p95 latency; writes `data/eval-*.json` (`--runs=N`) |
-| `npm test` | Run 50 tests with a fake model and fake search (no keys, no network) |
+| `npm test` | Run 51 tests with a fake model and fake search (no keys, no network) |
 | `npm run typecheck` | Type-check with `tsc --noEmit` |
 
 ## Layout

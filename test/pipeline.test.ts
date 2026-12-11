@@ -159,6 +159,18 @@ describe("end-to-end turn pipeline (fake model, fake web, fixed clock)", () => {
     expect(app.store.claimHistory("Supabase", "Pro plan price").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("background pre-warming plans the same queries a re-check runs, so the re-check starts from cache", async () => {
+    await turn("Compare managed Postgres hosting prices for a small startup: Neon vs Supabase");
+    clock.set(FRIDAY);
+    const warmed = await app.sweeper.prewarm();
+    expect(warmed).toBeGreaterThan(0);
+    const r = await turn("Last Tuesday I asked you about Postgres hosting. Has any pricing changed since then?");
+    const state = r.events.filter((e) => e.type === "search" && e.lane === "verify" && e.state === "done" && !/change OR/.test(e.query));
+    expect(state.length).toBeGreaterThan(0);
+    expect(state.every((e) => e.type === "search" && e.cached)).toBe(true);
+    expect(state.every((e) => e.type === "search" && /Postgres/.test(e.query))).toBe(true);
+  });
+
   it("'What did I ask you on 3 November?' with no record → says so, never invents", async () => {
     await turn("Compare managed Postgres hosting prices for a small startup: Neon vs Supabase");
     clock.set(FRIDAY);
